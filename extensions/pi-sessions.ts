@@ -13,6 +13,7 @@ import { installSearch } from "./session-search/install.ts";
 import type { SessionLifecycle } from "./shared/composition.ts";
 import { type HerdrSession, resolveHerdrSession } from "./shared/herdr.ts";
 import { getSessionModelRuntime } from "./shared/model-runtime.ts";
+import { type RexSession, resolveRexSession } from "./shared/rex.ts";
 import { loadSettings, readCompactionSettings } from "./shared/settings.ts";
 import { installSubagents, type SubagentsHandle } from "./subagents/install.ts";
 
@@ -30,6 +31,7 @@ export default function piSessions(pi: ExtensionAPI): void {
   let sessionStarted = false;
   const hosts = new HostRegistry();
   let herdr: HerdrSession | undefined;
+  let rex: RexSession | undefined;
 
   const index = installIndex(pi, { settings });
   const messaging = settings.features.messaging
@@ -55,6 +57,7 @@ export default function piSessions(pi: ExtensionAPI): void {
           readCompactionSettings,
           sendMessage: (request) => messageRouter.sendMessage(request),
           getHerdr: () => herdr,
+          getRex: () => rex,
         })
       : undefined;
   if (subagents) {
@@ -147,6 +150,7 @@ export default function piSessions(pi: ExtensionAPI): void {
     for (const tool of recallTools) tool.refresh();
     // One answer per session start, so split handoffs and subagent workers agree on a backend.
     herdr = await resolveHerdrSession();
+    rex = herdr ? undefined : await resolveRexSession(pi);
     for (const lifecycle of lifecycles) {
       await lifecycle.onSessionStart?.(event, ctx);
     }

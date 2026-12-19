@@ -7,6 +7,14 @@ import {
   listHerdrWorkers,
 } from "../shared/herdr.ts";
 import {
+  closeRexWorker,
+  closeRexWorkers,
+  createRexWorker,
+  isRexWorkerFocused,
+  listRexWorkers,
+  type RexSession,
+} from "../shared/rex.ts";
+import {
   createTmuxWindow,
   hasAttachedTmuxClients,
   isInsideTmux,
@@ -102,5 +110,24 @@ export function createHerdrWorkerRuntime(session: HerdrSession): WorkerRuntime {
         (pane) => pane.piSessionId === piSessionId && pane.focused,
       );
     },
+  };
+}
+
+export function createRexWorkerRuntime(session: RexSession): WorkerRuntime {
+  return {
+    name: "Rex",
+    async list(ownerSessionId) {
+      return (await listRexWorkers(session, ownerSessionId)).map((block) => ({
+        piSessionId: block.piSessionId,
+        observeCommand: `rex focus ${shellQuote(block.blockId)}`,
+      }));
+    },
+    async create(ownerSessionId, options) {
+      await createRexWorker(session, { ownerSessionId, ...options });
+    },
+    stop: (ownerSessionId, piSessionId) => closeRexWorker(session, ownerSessionId, piSessionId),
+    stopAll: (ownerSessionId) => closeRexWorkers(session, ownerSessionId),
+    isWatched: (ownerSessionId, piSessionId) =>
+      isRexWorkerFocused(session, ownerSessionId, piSessionId),
   };
 }

@@ -1,4 +1,6 @@
 import { appendFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -175,6 +177,58 @@ describe("subagent installation", () => {
       expect(pi.exec).not.toHaveBeenCalledWith("tmux", expect.anything(), expect.anything());
     },
   );
+
+  it("launches workers as Rex blocks when the session runs in Rex", async () => {
+    const { pi } = createPi({ tmuxInstalled: true });
+    const registryDir = await mkdtemp(join(tmpdir(), "pi-sessions-rex-install-"));
+    const exec = vi.fn(async (_command: string, args: string[]) => ({
+      stdout:
+        args[0] === "split"
+          ? JSON.stringify({ block_ids: ["block:worker"] })
+          : JSON.stringify({ blocks: [{ block_id: "block:owner", window_id: "window:1" }] }),
+      stderr: "",
+      code: 0,
+      killed: false,
+      truncated: false,
+    }));
+    const rex = { executor: { exec }, blockId: "block:owner", registryDir };
+    const handle = installSubagents(
+      pi as never,
+      { ...(createDeps(2) as object), getRex: () => rex } as never,
+    );
+
+    try {
+      const ctx = createContext(parentId, []);
+      await handle.onSessionStart?.({ type: "session_start", reason: "startup" }, ctx as never);
+      const [target] = handle.getLaunchTargets();
+
+      expect(handle.hasWorkerBackend()).toBe(true);
+      expect(target?.description).toContain("detached Rex worker");
+      await expect(
+        target?.launch({
+          prepared: {
+            sessionId: childId,
+            sessionFile: "/tmp/child.jsonl",
+            resumeCommand: "resume",
+          },
+          parentSessionId: parentId,
+          title: "Inspect target",
+          briefing: "Inspect it",
+          reportBack: true,
+          model: "openai/gpt-5.4:high",
+          cwd: "/repo",
+        }),
+      ).resolves.toEqual({ success: true, backend: "Rex" });
+      expect(exec).toHaveBeenCalledWith(
+        "rex",
+        expect.arrayContaining(["split", "-b", "block:owner", "--split", "right"]),
+        expect.anything(),
+      );
+      expect(pi.exec).not.toHaveBeenCalledWith("tmux", expect.anything(), expect.anything());
+    } finally {
+      await rm(registryDir, { recursive: true, force: true });
+    }
+  });
 
   it("persists an incoming report before making it model-visible", async () => {
     const order: string[] = [];

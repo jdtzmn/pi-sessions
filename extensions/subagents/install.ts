@@ -12,6 +12,7 @@ import type {
 import type { SessionWaker } from "../session-messaging/message-router.ts";
 import type { SessionLifecycle } from "../shared/composition.ts";
 import type { HerdrSession } from "../shared/herdr.ts";
+import type { RexSession } from "../shared/rex.ts";
 import type { CompactionThresholdSettings, SessionSettings } from "../shared/settings.ts";
 import { isTmuxInstalled } from "../shared/tmux.ts";
 import { SubagentCancellationRouter, type SubagentCancelResult } from "./cancel.ts";
@@ -45,6 +46,7 @@ import { checkWorkerStartup, formatWorkerExitedMessage } from "./startup-check.t
 import { SubagentWaker } from "./wake.ts";
 import {
   createHerdrWorkerRuntime,
+  createRexWorkerRuntime,
   createTmuxWorkerRuntime,
   UNAVAILABLE_WORKER_RUNTIME,
   type WorkerRuntime,
@@ -73,7 +75,7 @@ export interface SubagentsHandle extends SessionLifecycle {
   roster: SubagentRoster;
   waker: SessionWaker;
   getLaunchTargets(): readonly HandoffLaunchTarget[];
-  /** False when the current session has neither a Herdr pane nor tmux to run workers in. */
+  /** False when the current session has no Herdr pane, Rex block, or tmux to run workers in. */
   hasWorkerBackend(): boolean;
   sendMessage(request: SendMessageRequest): Promise<SendMessageResult>;
   cancelSession(sessionId: string): Promise<SubagentCancelResult>;
@@ -90,6 +92,7 @@ export function installSubagents(
     readCompactionSettings: (cwd: string) => CompactionThresholdSettings;
     sendMessage(request: SendMessageRequest): Promise<SendMessageResult>;
     getHerdr(): HerdrSession | undefined;
+    getRex?(): RexSession | undefined;
   },
 ): SubagentsHandle {
   pi.registerMessageRenderer(SUBAGENT_REPORT_MESSAGE_CUSTOM_TYPE, renderSubagentReportMessage);
@@ -306,11 +309,14 @@ export function installSubagents(
       const sessionStartBranch = sessionManager.getBranch();
       const identity = findSelfSubagentIdentity(sessionId, sessionStartBranch);
       const herdr = deps.getHerdr();
+      const rex = deps.getRex?.();
       const runtime = herdr
         ? createHerdrWorkerRuntime(herdr)
-        : (await isTmuxInstalled(pi, ctx.cwd))
-          ? createTmuxWorkerRuntime(pi)
-          : undefined;
+        : rex
+          ? createRexWorkerRuntime(rex)
+          : (await isTmuxInstalled(pi, ctx.cwd))
+            ? createTmuxWorkerRuntime(pi)
+            : undefined;
       // Once per extension load: every new, resumed, or forked session would otherwise repeat it.
       if (!runtime && !warnedNoWorkerBackend) {
         warnedNoWorkerBackend = true;
